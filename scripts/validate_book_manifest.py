@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Validate generation metadata and local navigation targets without publishing."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+
+LINK_RE = re.compile(r"!?(?:\[[^\]]*\])\(([^)]+)\)")
+
+
+def fail(message: str, errors: list[str]) -> None:
+    errors.append(message)
+
+
+def validate(root: Path, manifest_path: Path) -> list[str]:
+    errors: list[str] = []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"Cannot read manifest {manifest_path}: {exc}"]
+
+    if manifest.get("schema_version") != 1:
+        fail("schema_version must be 1", errors)
+    if manifest.get("generation") not in {"modern", "legacy"}:
+        fail("generation must be 'modern' or 'legacy'", errors)
+
+    book = manifest.get("book", {})
+    source = manifest.get("software_source", {})
+    upstream = source.get("upstream_provenance", {})
+    build = manifest.get("build", {})
+    publication = manifest.get("publication", {})
+
+    for label, value in (
+        ("book.repository", book.get("repository")),
+        ("book.canonical_source_root", book.get("canonical_source_root")),
+        ("book.navigation_file", book.get("navigation_file")),
+        ("software_source.repository", source.get("repository")),
+        ("software_source.ref", source.get("ref")),
+        ("software_source.upstream_provenance.repository", upstream.get("repository")),
+        ("software_source.upstream_provenance.ref", upstream.get("ref")),
+        ("build.engine", build.get("engine")),
+        ("build.source_directory", build.get("source_directory")),
+        ("build.output_directory", build.get("output_directory")),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            fail(f"{label} must be a non-empty string", errors)
+
+    if upstream.get("direction") != "read-only":
+        fail("upstream_provenance.direction must be 'read-only'", errors)
+
+    if publication.get("enabled") is True:
+        if not publication.get("site_url") or not publication.get("base_path"):
+            fail("enabled publication requires explicit site_url and base_path", errors)
+    elif publication.get("enabled") not in {False, None}:
+        fail("publication.enabled must be a boolean", errors)
+
+    source_root = (root / str(build.get("source_directory", "."))).resolve()
+    try:
+        source_root.relative_to(root.resolve())
+    except ValueError:
+        fail("build.source_directory must remain inside the repository", errors)
+        return errors
+
+    summary_rel = Path(str(book.get("navigation_file", "SUMMARY.md")))
+    summary = (root / summary_rel).resolve()
+    try:
+        summary.relative_to(root.resolve())
+    except ValueError:
+        fail("book.navigation_file must remain inside the repository", errors)
+        return errors
+
+    if not summary.is_file():
+        fail(f"navigation file does not exist: {summary_rel}", errors)
+        return errors
+
+    for line_number, line in enumerate(summary.read_text(encoding="utf-8").splitlines(), 1):
+        for match in LINK_RE.finditer(line):
+            raw_target = match.group(1).strip().split(maxsplit=1)[0].strip("<>")
+            parsed = urlsplit(raw_target)
+            if parsed.scheme or parsed.netloc or not parsed.path:
+                continue
+            target_path = unquote(parsed.path)
+            candidate = (summary.parent / target_path).resolve()
+            try:
+                candidate.relative_to(root.resolve())
+            except ValueError:
+                fail(f"{summary_rel}:{line_number}: target escapes repository: {raw_target}", errors)
+                continue
+            if not candidate.exists():
+                fail(f"{summary_rel}:{line_number}: missing navigation target: {raw_target}", errors)
+
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("config/book-generation.json"),
+    )
+    args = parser.parse_args()
+    root = args.root.resolve()
+    manifest = args.manifest if args.manifest.is_absolute() else root / args.manifest
+    errors = validate(root, manifest)
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        print(f"Book preflight failed with {len(errors)} error(s).", file=sys.stderr)
+        return 1
+    print("Book generation manifest and local SUMMARY.md targets are valid.")
+    print("Publication remains disabled; this check does not deploy anything.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
