@@ -11,15 +11,26 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
-LINK_RE = re.compile(r"!?(?:\[[^\]]*\])\(([^)]+)\)")
+LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
 
 
 def fail(message: str, errors: list[str]) -> None:
     errors.append(message)
 
 
+def resolve_inside(base: Path, relative: str, repository_root: Path, label: str, errors: list[str]) -> Path | None:
+    candidate = (base / relative).resolve()
+    try:
+        candidate.relative_to(repository_root)
+    except ValueError:
+        fail(f"{label} must remain inside the repository", errors)
+        return None
+    return candidate
+
+
 def validate(root: Path, manifest_path: Path) -> list[str]:
     errors: list[str] = []
+    root = root.resolve()
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -60,23 +71,34 @@ def validate(root: Path, manifest_path: Path) -> list[str]:
     elif publication.get("enabled") not in {False, None}:
         fail("publication.enabled must be a boolean", errors)
 
-    source_root = (root / str(build.get("source_directory", "."))).resolve()
-    try:
-        source_root.relative_to(root.resolve())
-    except ValueError:
-        fail("build.source_directory must remain inside the repository", errors)
+    canonical_root = resolve_inside(
+        root, str(book.get("canonical_source_root", ".")), root,
+        "book.canonical_source_root", errors
+    )
+    if canonical_root is None:
+        return errors
+    if not canonical_root.is_dir():
+        fail(f"book.canonical_source_root is not a directory: {canonical_root}", errors)
         return errors
 
-    summary_rel = Path(str(book.get("navigation_file", "SUMMARY.md")))
-    summary = (root / summary_rel).resolve()
-    try:
-        summary.relative_to(root.resolve())
-    except ValueError:
-        fail("book.navigation_file must remain inside the repository", errors)
+    source_root = resolve_inside(
+        canonical_root, str(build.get("source_directory", ".")), root,
+        "build.source_directory", errors
+    )
+    if source_root is None:
+        return errors
+    if not source_root.is_dir():
+        fail(f"build.source_directory is not a directory: {source_root}", errors)
         return errors
 
+    summary = resolve_inside(
+        canonical_root, str(book.get("navigation_file", "SUMMARY.md")), root,
+        "book.navigation_file", errors
+    )
+    if summary is None:
+        return errors
     if not summary.is_file():
-        fail(f"navigation file does not exist: {summary_rel}", errors)
+        fail(f"navigation file does not exist: {book.get('navigation_file', 'SUMMARY.md')}", errors)
         return errors
 
     for line_number, line in enumerate(summary.read_text(encoding="utf-8").splitlines(), 1):
@@ -86,14 +108,14 @@ def validate(root: Path, manifest_path: Path) -> list[str]:
             if parsed.scheme or parsed.netloc or not parsed.path:
                 continue
             target_path = unquote(parsed.path)
-            candidate = (summary.parent / target_path).resolve()
-            try:
-                candidate.relative_to(root.resolve())
-            except ValueError:
-                fail(f"{summary_rel}:{line_number}: target escapes repository: {raw_target}", errors)
+            candidate = resolve_inside(
+                summary.parent, target_path, root,
+                f"{book.get('navigation_file', 'SUMMARY.md')}:{line_number}: target", errors
+            )
+            if candidate is None:
                 continue
             if not candidate.exists():
-                fail(f"{summary_rel}:{line_number}: missing navigation target: {raw_target}", errors)
+                fail(f"{book.get('navigation_file', 'SUMMARY.md')}:{line_number}: missing navigation target: {raw_target}", errors)
 
     return errors
 
