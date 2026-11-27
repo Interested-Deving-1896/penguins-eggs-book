@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "generation": "legacy",
+  "book": {
+    "repository": "Interested-Deving-1896/penguins-eggs-book",
+    "canonical_source_root": ".",
+    "navigation_file": "SUMMARY.md"
+  },
+  "software_source": {
+    "repository": "Interested-Deving-1896/penguins-eggs",
+    "ref": "all-features",
+    "upstream_provenance": {
+      "repository": "pieroproietti/penguins-eggs-legacy",
+      "ref": "master",
+      "direction": "read-only"
+    }
+  },
+  "build": {
+    "engine": "mdbook",
+    "source_directory": ".",
+    "output_directory": "book"
+  },
+  "publication": {
+    "enabled": false,
+    "site_url": null,
+    "base_path": null
+  }
+}
