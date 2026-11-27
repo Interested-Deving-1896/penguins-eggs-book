@@ -1,0 +1,74 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.validate_book_manifest import validate
+
+
+class ManifestValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "config").mkdir()
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "chapter.md").write_text("# Chapter\n", encoding="utf-8")
+        (self.manifest_path := self.root / "config" / "book-generation.json").write_text(
+            json.dumps({
+                "schema_version": 1,
+                "generation": "legacy",
+                "book": {
+                    "repository": "owner/book",
+                    "canonical_source_root": ".",
+                    "navigation_file": "SUMMARY.md"
+                },
+                "software_source": {
+                    "repository": "owner/software",
+                    "ref": "all-features",
+                    "upstream_provenance": {
+                        "repository": "upstream/software",
+                        "ref": "master",
+                        "direction": "read-only"
+                    }
+                },
+                "build": {
+                    "engine": "mdbook",
+                    "source_directory": ".",
+                    "output_directory": "book"
+                },
+                "publication": {
+                    "enabled": False,
+                    "site_url": None,
+                    "base_path": None
+                }
+            }),
+            encoding="utf-8"
+        )
+        (self.root / "SUMMARY.md").write_text(
+            "# Contents\n\n- [Chapter](docs/chapter.md)\n",
+            encoding="utf-8"
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_valid_manifest_and_navigation(self):
+        self.assertEqual(validate(self.root, self.manifest_path), [])
+
+    def test_missing_navigation_target_is_reported(self):
+        (self.root / "SUMMARY.md").write_text(
+            "- [Missing](docs/missing.md)\n", encoding="utf-8"
+        )
+        errors = validate(self.root, self.manifest_path)
+        self.assertTrue(any("missing navigation target" in error for error in errors))
+
+    def test_upstream_must_be_read_only(self):
+        data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        data["software_source"]["upstream_provenance"]["direction"] = "writable"
+        self.manifest_path.write_text(json.dumps(data), encoding="utf-8")
+        errors = validate(self.root, self.manifest_path)
+        self.assertTrue(any("read-only" in error for error in errors))
+
+
+if __name__ == "__main__":
+    unittest.main()
