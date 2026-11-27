@@ -13,7 +13,8 @@ class ManifestValidationTests(unittest.TestCase):
         (self.root / "config").mkdir()
         (self.root / "docs").mkdir()
         (self.root / "docs" / "chapter.md").write_text("# Chapter\n", encoding="utf-8")
-        (self.manifest_path := self.root / "config" / "book-generation.json").write_text(
+        self.manifest_path = self.root / "config" / "book-generation.json"
+        self.manifest_path.write_text(
             json.dumps({
                 "schema_version": 1,
                 "generation": "legacy",
