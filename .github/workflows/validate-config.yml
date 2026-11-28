@@ -501,7 +501,7 @@ jobs:
         run: bash scripts/write-summary.sh
 
   validate-workflow-schemas:
-    name: Validate workflow YAML schemas (gavi)
+    name: Validate workflow YAML and Actions semantics (actionlint)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -512,32 +512,19 @@ jobs:
           disable-sudo: false
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # ratchet:actions/checkout@v7
 
-      - name: Cache npm global packages
-        uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # ratchet:actions/cache@v6
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-gavi-${{ hashFiles('**/package-lock.json', '**/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-gavi-
-            ${{ runner.os }}-npm-
-
-      - name: Install gavi
-        run: npm install -g gavi --quiet
+      - name: Install pinned actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Validate all workflow files
-        # gavi validates .github/workflows/*.yml against the official GitHub Actions
-        # JSON schema (json.schemastore.org/github-workflow). Catches structural
-        # errors that Python validators miss (wrong step keys, bad trigger syntax, etc).
         run: |
-          failed=0
-          for f in .github/workflows/*.yml .github/workflows/*.yaml; do
-            [ -f "$f" ] || continue
-            if ! gavi workflow "$f" 2>&1; then
-              echo "::error file=$f::gavi validation failed"
-              failed=1
-            fi
-          done
-          exit $failed
+          mapfile -t workflows < <(find .github/workflows -maxdepth 1 -type f \\( -name '*.yml' -o -name '*.yaml' \\) | sort)
+          if (( ${#workflows[@]} == 0 )); then
+            echo "::error::No GitHub Actions workflow files were found"
+            exit 1
+          fi
+          actionlint -color "${workflows[@]}"
 
       - name: Write summary
         if: always()
