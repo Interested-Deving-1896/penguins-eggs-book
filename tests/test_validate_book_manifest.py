@@ -94,6 +94,31 @@ class ManifestValidationTests(unittest.TestCase):
         errors = validate(self.root, self.manifest_path)
         self.assertTrue(any("canonical_source_root must remain inside" in error for error in errors))
 
+    def test_navigation_must_be_inside_build_source_directory(self):
+        (self.root / "docs" / "SUMMARY.md").write_text(
+            "- [Chapter](chapter.md)\n", encoding="utf-8"
+        )
+        data = self.read_manifest()
+        data["book"]["navigation_file"] = "SUMMARY.md"
+        data["build"]["source_directory"] = "docs"
+        self.write_manifest(data)
+        errors = validate(self.root, self.manifest_path)
+        self.assertTrue(any("navigation_file must be inside build.source_directory" in error for error in errors))
+
+    def test_build_output_directory_cannot_escape_repository(self):
+        data = self.read_manifest()
+        data["build"]["output_directory"] = "../../outside"
+        self.write_manifest(data)
+        errors = validate(self.root, self.manifest_path)
+        self.assertTrue(any("build.output_directory must remain inside" in error for error in errors))
+
+    def test_build_output_directory_cannot_replace_source_directory(self):
+        data = self.read_manifest()
+        data["build"]["output_directory"] = "."
+        self.write_manifest(data)
+        errors = validate(self.root, self.manifest_path)
+        self.assertTrue(any("must not equal build.source_directory" in error for error in errors))
+
     def test_build_source_directory_cannot_escape_repository(self):
         data = self.read_manifest()
         data["build"]["source_directory"] = "../../outside"
