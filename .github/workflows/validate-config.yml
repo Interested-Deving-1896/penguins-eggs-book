@@ -519,7 +519,7 @@ jobs:
 
       - name: Validate all workflow files
         run: |
-          mapfile -t workflows < <(find .github/workflows -maxdepth 1 -type f \\( -name '*.yml' -o -name '*.yaml' \\) | sort)
+          mapfile -t workflows < <(find .github/workflows -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | sort)
           if (( ${#workflows[@]} == 0 )); then
             echo "::error::No GitHub Actions workflow files were found"
             exit 1
