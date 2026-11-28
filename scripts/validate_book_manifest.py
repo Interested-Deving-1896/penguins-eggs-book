@@ -36,6 +36,8 @@ def validate(root: Path, manifest_path: Path) -> list[str]:
     except (OSError, json.JSONDecodeError) as exc:
         return [f"Cannot read manifest {manifest_path}: {exc}"]
 
+    if not isinstance(manifest, dict):
+        return ["manifest root must be a JSON object"]
     if manifest.get("schema_version") != 1:
         fail("schema_version must be 1", errors)
     if manifest.get("generation") not in {"modern", "legacy"}:
@@ -43,9 +45,13 @@ def validate(root: Path, manifest_path: Path) -> list[str]:
 
     book = manifest.get("book", {})
     source = manifest.get("software_source", {})
+    if not all(isinstance(value, dict) for value in (book, source)):
+        return ["book and software_source must be JSON objects"]
     upstream = source.get("upstream_provenance", {})
     build = manifest.get("build", {})
     publication = manifest.get("publication", {})
+    if not all(isinstance(value, dict) for value in (upstream, build, publication)):
+        return ["upstream_provenance, build, and publication must be JSON objects"]
 
     for label, value in (
         ("book.repository", book.get("repository")),
@@ -91,11 +97,25 @@ def validate(root: Path, manifest_path: Path) -> list[str]:
         fail(f"build.source_directory is not a directory: {source_root}", errors)
         return errors
 
+    output_root = resolve_inside(
+        source_root, str(build.get("output_directory", "book")), root,
+        "build.output_directory", errors
+    )
+    if output_root is None:
+        return errors
+    if output_root == source_root:
+        fail("build.output_directory must not equal build.source_directory", errors)
+
     summary = resolve_inside(
         canonical_root, str(book.get("navigation_file", "SUMMARY.md")), root,
         "book.navigation_file", errors
     )
     if summary is None:
+        return errors
+    try:
+        summary.relative_to(source_root)
+    except ValueError:
+        fail("book.navigation_file must be inside build.source_directory", errors)
         return errors
     if not summary.is_file():
         fail(f"navigation file does not exist: {book.get('navigation_file', 'SUMMARY.md')}", errors)
