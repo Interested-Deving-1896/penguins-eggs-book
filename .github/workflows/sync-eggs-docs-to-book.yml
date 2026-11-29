@@ -70,7 +70,10 @@ jobs:
           git config user.email "sync-bot@github.com"
           git config user.name "Sync Bot"
           git switch -c "sync/legacy-docs-${GITHUB_RUN_ID}"
-          git add -- */
+          for dir in ../eggs/docs/*/; do
+            [ -d "$dir" ] || continue
+            git add -- "$(basename "$dir")"
+          done
           if git diff --cached --quiet; then
             echo "No documentation changes to propose."
             exit 0
