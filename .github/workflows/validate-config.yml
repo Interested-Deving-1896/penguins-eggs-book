@@ -357,6 +357,14 @@ jobs:
       - name: Run tests
         run: python3 -m pytest tests/ -v --tb=short
 
+      - name: Install pinned mdBook
+        run: cargo install mdbook --version 0.4.40 --locked
+
+      - name: Build legacy book without publishing
+        run: |
+          mdbook build
+          test -s book/index.html
+
       - name: Build read-only README fleet inventory
         if: github.repository == 'Interested-Deving-1896/fork-sync-all'
         run: |
