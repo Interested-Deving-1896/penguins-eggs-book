@@ -50,15 +50,37 @@ jobs:
 
       - name: Copy docs/ into book
         run: |
+          set -euo pipefail
           # Mirror each subdirectory of docs/ into the book root.
           # e.g. docs/chromiumos/ → book/chromiumos/
           #      docs/krill/      → book/krill/
+          shopt -s nullglob
           for dir in eggs/docs/*/; do
             topic=$(basename "$dir")
             mkdir -p "book/${topic}"
             cp -r "${dir}." "book/${topic}/"
           done
           echo "Synced docs/ from penguins-eggs @ $(git -C eggs rev-parse --short HEAD)"
+
+      - name: Resolve source repository links
+        env:
+          SOURCE_REF: ${{ github.event.client_payload.ref || inputs.ref || 'all-features' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          source_ref = os.environ["SOURCE_REF"]
+          replacements = {
+              "{{REPO_BLOB}}": f"https://github.com/Interested-Deving-1896/penguins-eggs/blob/{source_ref}",
+              "{{REPO_TREE}}": f"https://github.com/Interested-Deving-1896/penguins-eggs/tree/{source_ref}",
+          }
+          for readme in Path("book").glob("*/README.md"):
+              content = readme.read_text(encoding="utf-8")
+              for marker, url in replacements.items():
+                  content = content.replace(marker, url)
+              readme.write_text(content, encoding="utf-8")
+          PY
 
       - name: Create a reviewable docs update branch and pull request
         env:
