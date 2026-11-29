@@ -519,6 +519,8 @@ jobs:
           egress-policy: audit
           disable-sudo: false
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # ratchet:actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Install pinned actionlint
         run: |
