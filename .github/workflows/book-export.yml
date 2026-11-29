@@ -25,7 +25,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The current generation is a root-SUMMARY.md mdBook book. The legacy
+  # multi-engine exporter defaults to DOCS/SUMMARY.md and is not yet adapted
+  # to the generation manifest. Keep manual exports disabled until each
+  # adapter consumes the declared source root and passes parity checks.
   export:
+    if: false
     name: Export (${{ github.event.inputs.engine || 'all' }})
     runs-on: ubuntu-latest
     steps:
