@@ -39,11 +39,11 @@ jobs:
           token: ${{ secrets.SYNC_TOKEN }}
           path: book
 
-      - name: Checkout penguins-eggs
+      - name: Checkout penguins-eggs at the event's exact commit
         uses: actions/checkout@v6
         with:
           repository: Interested-Deving-1896/penguins-eggs
-          ref: ${{ github.event.client_payload.ref || inputs.ref || 'all-features' }}
+          ref: ${{ github.event.client_payload.sha || github.event.client_payload.ref || inputs.ref || 'all-features' }}
           token: ${{ secrets.SYNC_TOKEN }}
           path: eggs
           sparse-checkout: docs
@@ -62,19 +62,29 @@ jobs:
           done
           echo "Synced docs/ from penguins-eggs @ $(git -C eggs rev-parse --short HEAD)"
 
-      - name: Resolve source repository links
+      - name: Resolve source repository links at the checked-out commit
+        id: resolve-source-links
         env:
           SOURCE_REF: ${{ github.event.client_payload.ref || inputs.ref || 'all-features' }}
+          EXPECTED_SOURCE_SHA: ${{ github.event.client_payload.sha }}
         run: |
+          set -euo pipefail
+          CHECKED_OUT_SHA="$(git -C eggs rev-parse HEAD)"
+          if [ -n "${EXPECTED_SOURCE_SHA}" ] && [ "${CHECKED_OUT_SHA}" != "${EXPECTED_SOURCE_SHA}" ]; then
+            echo "::error::Checked-out source SHA does not match the dispatched SHA"
+            exit 1
+          fi
           python3 scripts/resolve_source_links.py \
             --root book \
             --repository Interested-Deving-1896/penguins-eggs \
-            --ref "$SOURCE_REF"
+            --ref "${CHECKED_OUT_SHA}"
+          echo "source_sha=${CHECKED_OUT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Create a reviewable docs update branch and pull request
         env:
           GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
-          SOURCE_SHA: ${{ github.event.client_payload.sha }}
+          SOURCE_SHA: ${{ steps.resolve-source-links.outputs.source_sha }}
+          SOURCE_REF: ${{ github.event.client_payload.ref || inputs.ref || 'all-features' }}
         run: |
           set -euo pipefail
           cd book
@@ -96,7 +106,7 @@ jobs:
           gh pr create --repo Interested-Deving-1896/penguins-eggs-book \
             --base main --head "sync/legacy-docs-${GITHUB_RUN_ID}" \
             --title "${MSG}" \
-            --body "Automated legacy documentation update. Source ref: ${{ github.event.client_payload.ref || inputs.ref || 'all-features' }}. Source SHA: ${SOURCE_SHA:-not supplied}. This change is proposed for review; no default-branch push is performed."
+            --body "Automated legacy documentation update. Source ref: ${SOURCE_REF}. Source SHA: ${SOURCE_SHA}. This change is proposed for review; no default-branch push is performed."
       - name: Write summary
         if: always()
         env:
